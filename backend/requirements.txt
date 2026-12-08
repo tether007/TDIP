@@ -1,0 +1,10 @@
+# Install torch separately for your hardware, e.g. CUDA 12.8:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu128
+# or CPU only:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+fastapi
+uvicorn[standard]
+python-multipart
+numpy
+opencv-python-headless
+torchmetrics
