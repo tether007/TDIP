@@ -149,7 +149,6 @@ saved in the browser and restored on reload.
 |---|---|
 | `[Errno 10048]` / "only one usage of each socket address" | Port 8000 is already used by an older server. Close the old window, or run `taskkill /F /IM python.exe`, then start again. |
 | `localhost:8000` shows `{"detail":"Not Found"}` | The server that answered is an older copy without the page-serving code, or `frontend/dist` does not exist. Restart the server; run `npm run build` in `frontend/` if needed. |
-| `npm install` or `npx` fails at home | The npm registry on this machine is a company-internal mirror that is only reachable on the company network or VPN. Demo mode does not need npm. |
 | Header says `cpu` instead of `cuda` | PyTorch was installed without CUDA, or the GPU is not available. |
 | "GPU ran out of memory" | Use a smaller image or camera resolution. |
 | Favicon or logo looks old | Browsers cache favicons. Hard-refresh with `Ctrl+F5`. |
