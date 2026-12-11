@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { INFERNO } from "./inferno.js";
+import { imageTextures } from "./imageAssets.js";
 
 /**
  * Radiometric approximation, not a validated heat-transfer solver:
@@ -90,6 +91,75 @@ export function makeThermalMaterial(mode = 0) {
   });
 }
 
+/**
+ * Material for an image panel. Pixel value v in [0, 1] maps linearly to uLo..uHi degrees C, then
+ * the same air attenuation as other objects is applied. The panel is treated as emissivity 1.
+ * uMode 0: temperature in the red channel (render target), 1: inferno colour, 2: plain grayscale.
+ */
+const imageFragmentShader = /* glsl */ `
+  uniform sampler2D uTex;
+  uniform float uLo, uHi, uAmb, uAtm;
+  uniform int uMode;
+  uniform vec2 uRange;
+  uniform sampler2D uLut;
+  varying vec2 vUv;
+  varying vec3 vViewPos;
+  void main() {
+    float v = texture2D(uTex, vUv).r;
+    if (uMode == 2) {
+      gl_FragColor = vec4(vec3(v), 1.0);
+      return;
+    }
+    float t = mix(uLo, uHi, v);
+    float tau = exp(-uAtm * length(vViewPos));
+    float tf = tau * t + (1.0 - tau) * uAmb;
+    if (uMode == 0) {
+      gl_FragColor = vec4(tf, 0.0, 0.0, 1.0);
+    } else {
+      float k = clamp((tf - uRange.x) / max(uRange.y - uRange.x, 1e-3), 0.0, 1.0);
+      gl_FragColor = vec4(texture2D(uLut, vec2(k, 0.5)).rgb, 1.0);
+    }
+  }
+`;
+
+const imageVertexShader = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vViewPos;
+  void main() {
+    vUv = uv;
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vViewPos = mv.xyz;
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+export function makeImageMaterial(mode, texture) {
+  return new THREE.ShaderMaterial({
+    vertexShader: imageVertexShader,
+    fragmentShader: imageFragmentShader,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTex: { value: texture },
+      uLo: { value: 20 },
+      uHi: { value: 60 },
+      uAmb: { value: 22 },
+      uAtm: { value: 0.01 },
+      uMode: { value: mode },
+      uRange: { value: new THREE.Vector2(0, 100) },
+      uLut: { value: getLut() },
+    },
+  });
+}
+
+export function setImageMaterialProps(mat, obj, env, range) {
+  const u = mat.uniforms;
+  u.uLo.value = obj.image.lo;
+  u.uHi.value = obj.image.hi;
+  u.uAmb.value = env.ambient;
+  u.uAtm.value = env.atm;
+  if (range) u.uRange.value.set(range[0], range[1]);
+}
+
 export function setMaterialProps(mat, thermal, env, bounds, range) {
   const u = mat.uniforms;
   u.uTemp.value = thermal.temp;
@@ -116,6 +186,11 @@ export function sceneTempRange(objects, env) {
   let hi = env.ambient;
   for (const o of objects) {
     if (o.kind === "camera" || !o.visible) continue;
+    if (o.kind === "image") {
+      lo = Math.min(lo, o.image.lo);
+      hi = Math.max(hi, o.image.hi);
+      continue;
+    }
     const g = Math.abs(o.thermal.grad) / 2;
     lo = Math.min(lo, o.thermal.temp - g);
     hi = Math.max(hi, o.thermal.temp + g);
@@ -174,13 +249,18 @@ export function renderThermalFrame(gl, scene, objects, env, camObj, w, h) {
   for (const root of collectRoots(scene)) {
     const obj = byId.get(root.userData.simId);
     if (!obj || !obj.visible) continue;
+    const tex = obj.kind === "image" ? imageTextures.get(obj.id) : null;
+    if (obj.kind === "image" && !tex) continue;
     let mat = passMaterials.get(obj.id);
     if (!mat) {
-      mat = makeThermalMaterial(0);
+      mat = tex ? makeImageMaterial(0, tex) : makeThermalMaterial(0);
       passMaterials.set(obj.id, mat);
     }
-    const bounds = new THREE.Box3().setFromObject(root);
-    setMaterialProps(mat, obj.thermal, env, bounds, null);
+    if (tex) {
+      setImageMaterialProps(mat, obj, env, null);
+    } else {
+      setMaterialProps(mat, obj.thermal, env, new THREE.Box3().setFromObject(root), null);
+    }
     root.traverse((m) => {
       if (m.isMesh && m.layers.isEnabled(THERMAL_LAYER)) {
         swapped.push([m, m.material]);

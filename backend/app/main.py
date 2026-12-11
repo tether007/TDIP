@@ -4,7 +4,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Literal, Optional
 
 import numpy as np
@@ -12,6 +12,7 @@ import torch
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from . import engine, inpaint_api, runtime
@@ -201,6 +202,32 @@ def _preset_and_iters(model: str, iterations: Optional[int]) -> tuple[engine.Pre
     if not 1 <= its <= preset.max_iterations:
         raise HTTPException(422, f"iterations must be between 1 and {preset.max_iterations}.")
     return preset, its
+
+
+@app.post("/api/preview-image")
+async def preview_image(file: UploadFile = File(...)):
+    """Decode an image (TIFF, 16-bit PNG, JPG, ...) and return an 8-bit grayscale PNG, min-max
+    normalised, so the browser can show it as a panel in the 3D scene."""
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "File is larger than 64 MB.")
+    try:
+        src = load_image(data)
+    except ImageError as exc:
+        raise HTTPException(422, str(exc))
+    h, w = src.norm.shape
+    return Response(
+        to_png_preview(src.norm, "gray"),
+        media_type="image/png",
+        headers={
+            "X-Width": str(w),
+            "X-Height": str(h),
+            "X-Lo": repr(float(src.lo)),
+            "X-Hi": repr(float(src.hi)),
+            "Cache-Control": "no-store",
+            "Access-Control-Expose-Headers": "X-Width, X-Height, X-Lo, X-Hi",
+        },
+    )
 
 
 @app.get("/api/models")
@@ -419,3 +446,10 @@ def download(job_id: str):
         media_type="image/png",
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )
+
+
+# ---------------------------------------------------------------- built frontend (demo mode)
+# After `npm run build`, the backend serves the UI itself: one process, one port.
+_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if _DIST.is_dir():
+    app.mount("/", StaticFiles(directory=_DIST, html=True), name="ui")

@@ -1,7 +1,27 @@
 import { createCapture, createUploadJob } from "./api.js";
 import { activeCamera, useStore } from "./store.js";
 import { bridge } from "./sim/bridge.js";
-import { renderThermalFrame } from "./sim/thermal.js";
+import { buildThermalCamera, renderThermalFrame } from "./sim/thermal.js";
+import { imageFiles } from "./sim/imageAssets.js";
+import * as THREE from "three";
+
+/**
+ * The image panel (capture mode "original") that the active camera is aimed at, if any.
+ * "Aimed at" means the panel's centre is inside the camera's field of view. When several
+ * qualify, the one closest to the image centre wins.
+ */
+function framedImagePanel(s, cam) {
+  const view = buildThermalCamera(cam);
+  let best = null;
+  for (const o of s.objects) {
+    if (o.kind !== "image" || !o.visible || o.image.capture !== "original" || !imageFiles.has(o.id)) continue;
+    const p = new THREE.Vector3(...o.position).project(view);
+    if (p.z > 1 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1) continue;
+    const d = Math.hypot(p.x, p.y);
+    if (!best || d < best.d) best = { obj: o, d };
+  }
+  return best ? best.obj : null;
+}
 
 /** Render the active thermal camera and send the frame through the sensor model and DIP. */
 export async function runCapture() {
@@ -9,6 +29,13 @@ export async function runCapture() {
   const cam = activeCamera(s);
   if (!cam) throw new Error("Add a thermal camera first.");
   if (!bridge.gl || !bridge.scene) throw new Error("The 3D view is not ready yet.");
+
+  // Camera aimed at an image panel: denoise the original image itself (no extra sensor noise).
+  const panel = framedImagePanel(s, cam);
+  if (panel) {
+    s.setNotice(`Denoising the original image "${panel.name}" (the camera is aimed at it).`);
+    return runImageImport(imageFiles.get(panel.id));
+  }
 
   const { width, height } = cam.sensor;
   const frame = renderThermalFrame(bridge.gl, bridge.scene, s.objects, s.env, cam, width, height);

@@ -1,4 +1,4 @@
-import { Box, Camera, Circle, Cone, Cylinder, Eye, EyeOff, Package, Square, Torus } from "lucide-react";
+import { Box, Camera, Circle, Cone, Cylinder, Eye, EyeOff, Image as ImageIcon, Package, Square, Torus } from "lucide-react";
 import { useStore } from "../store.js";
 
 const ICONS = {
@@ -9,6 +9,7 @@ const ICONS = {
   torus: Torus,
   plane: Square,
   import: Package,
+  image: ImageIcon,
   camera: Camera,
 };
 

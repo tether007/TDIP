@@ -126,6 +126,109 @@ def load_inpaint_image(data: bytes) -> InpaintImage:
     return InpaintImage(norm[None], False, LoadedImage(norm, lo, hi, raw.dtype))
 
 
+_CHROMATIC = {"magenta": (255, 0, 255), "green": (0, 255, 0), "red": (0, 0, 255), "blue": (255, 0, 0)}  # BGR
+_NEUTRAL = {"white": (255, 255, 255), "black": (0, 0, 0)}
+MARKER_CHOICES = ("auto", "transparent", *_CHROMATIC, *_NEUTRAL)
+_MIN_HOLE, _MAX_HOLE = 0.0005, 0.6  # plausible share of the image
+
+
+def _solidity(m: np.ndarray) -> float:
+    """Share of marker pixels whose 3x3 neighbourhood is all marker. Solid painted areas score
+    high; natural black or white pixels scattered through a picture score low."""
+    er = cv2.erode(m.astype(np.uint8), np.ones((3, 3), np.uint8))
+    return float(er.sum()) / max(float(m.sum()), 1.0)
+
+
+def load_embedded(data: bytes, marker: str = "auto", grow: int = 1) -> tuple[InpaintImage, np.ndarray, str]:
+    """Load an image that already contains its hole; no separate mask file.
+
+    The hole is found from, in order (for `auto`): transparent pixels, a flat marker colour
+    (magenta, green, red or blue; else white or black), or for a grayscale/thermal image its
+    brightest or darkest solid area. `marker` forces one of these. Returns (image, hole, label).
+    """
+    if marker not in MARKER_CHOICES:
+        raise ImageError(f"Unknown hole colour '{marker}'.")
+    raw = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
+    if raw is None:
+        raise ImageError("Could not decode the image. Use PNG, JPG, BMP or TIFF.")
+
+    alpha = None
+    if raw.ndim == 3 and raw.shape[2] in (2, 4):
+        alpha = raw[:, :, -1]
+        raw = raw[:, :, :-1]
+    if raw.ndim == 3 and raw.shape[2] == 1:
+        raw = raw[:, :, 0]
+    if raw.ndim not in (2, 3):
+        raise ImageError("Unsupported image layout.")
+    check_size(*raw.shape[:2])
+
+    hole: Optional[np.ndarray] = None
+    label = ""
+    if alpha is not None and marker in ("auto", "transparent"):
+        a_max = 255.0 if alpha.dtype == np.uint8 else 65535.0 if alpha.dtype == np.uint16 else max(float(alpha.max()), 1.0)
+        t = alpha.astype(np.float32) < 0.5 * a_max
+        if t.any():
+            hole, label = t, "transparent pixels"
+    if hole is None and marker == "transparent":
+        raise ImageError("This image has no transparent pixels.")
+
+    if raw.ndim == 3:  # colour
+        f = raw.astype(np.float32)
+        scale = 255.0 if raw.dtype == np.uint8 else 65535.0 if raw.dtype == np.uint16 else max(float(f.max()), 1e-12)
+        u8 = np.clip(f / scale * 255.0 + 0.5, 0, 255).astype(np.uint8)
+        if hole is None:
+            names = [*_CHROMATIC, *_NEUTRAL] if marker == "auto" else [marker]
+            found: dict[str, np.ndarray] = {}
+            for n in names:
+                tgt = np.array((_CHROMATIC | _NEUTRAL)[n], np.int32)
+                m = np.abs(u8.astype(np.int32) - tgt).max(axis=2) <= 12
+                if _MIN_HOLE <= float(m.mean()) <= _MAX_HOLE:
+                    found[n] = m
+            if not found:
+                what = "a flat-coloured area" if marker == "auto" else f"{marker} pixels"
+                raise ImageError(
+                    f"Could not find {what} covering between 0.05% and 60% of the image. "
+                    "Choose the colour of the masked area from the list."
+                )
+            chromatic = [n for n in found if n in _CHROMATIC]
+            if chromatic:  # these colours are rare in real pictures, so trust them first
+                pick = max(chromatic, key=lambda n: found[n].sum())
+            else:
+                pick = max(found, key=lambda n: _solidity(found[n]))
+            hole, label = found[pick], f"{pick} pixels"
+        rgb = cv2.cvtColor(u8, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+        arr = np.ascontiguousarray(rgb.transpose(2, 0, 1))
+        src = LoadedImage(rgb[..., 0], 0.0, 1.0, raw.dtype)
+        color = True
+    else:  # grayscale / thermal
+        f = raw.astype(np.float32)
+        if hole is None:
+            if marker in _CHROMATIC:
+                raise ImageError(f"A grayscale image has no {marker} pixels. Choose white, black or transparent.")
+            tol = 12.0 if raw.dtype == np.uint8 else 0.0
+            both = {"white": f >= float(f.max()) - tol, "black": f <= float(f.min()) + tol}
+            names = list(both) if marker == "auto" else [marker]
+            found = {n: both[n] for n in names if _MIN_HOLE <= float(both[n].mean()) <= _MAX_HOLE}
+            if not found:
+                raise ImageError(
+                    "Could not find a solid white or black area covering between 0.05% and 60% of the image. "
+                    "Choose white, black or transparent from the list."
+                )
+            pick = max(found, key=lambda n: _solidity(found[n]))
+            hole, label = found[pick], f"{pick} area"
+        known = ~hole
+        if not known.any():
+            raise ImageError("Every pixel is part of the hole.")
+        lo, hi = float(f[known].min()), float(f[known].max())  # range from real pixels only
+        if hi - lo < 1e-12:
+            raise ImageError("The known pixels are constant; nothing to learn from.")
+        norm = np.clip((f - lo) / (hi - lo), 0, 1).astype(np.float32)
+        arr, color = norm[None], False
+        src = LoadedImage(norm, lo, hi, raw.dtype)
+
+    return InpaintImage(arr, color, src), finish_hole(hole, grow), label
+
+
 def load_mask(data: bytes, h: int, w: int, white_is_hole: bool, grow: int = 1) -> np.ndarray:
     """Decode an uploaded mask to a bool hole map (True = missing). The hole is grown by `grow`
     pixels so anti-aliased mask edges and damaged borders are not trusted."""

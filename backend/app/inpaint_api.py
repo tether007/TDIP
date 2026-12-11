@@ -135,6 +135,8 @@ def presets():
 async def create(
     file: UploadFile = File(...),
     mask: Optional[UploadFile] = File(None),
+    embedded_mask: bool = Form(False),  # the image already contains its hole; ignore mask options
+    marker: str = Form("auto"),  # hole colour for embedded masks
     mask_type: str = Form("upload"),  # upload | random | scratches | block
     mask_amount: float = Form(0.3),
     white_is_hole: bool = Form(True),
@@ -152,19 +154,24 @@ async def create(
         raise HTTPException(413, "Image is larger than 64 MB.")
     seed = seed if seed is not None else int(np.random.SeedSequence().entropy % (2**31))
     try:
-        image = ip.load_inpaint_image(data)
-        _, h, w = image.arr.shape
         truth = None
-        if mask_type == "upload":
-            if mask is None:
-                raise ImageError("Upload a mask image, or choose a generated mask.")
-            mdata = await mask.read(MAX_UPLOAD_BYTES + 1)
-            hole = ip.load_mask(mdata, h, w, white_is_hole)
-            source = "uploaded mask"
+        if embedded_mask:
+            # The hole is part of the image itself; no separate mask.
+            image, hole, found = ip.load_embedded(data, marker)
+            source = f"mask in the image ({found})"
         else:
-            hole = ip.make_mask(mask_type, mask_amount, h, w, seed)
-            truth = image.arr.copy()  # the upload is the original; the hole is simulated
-            source = f"generated ({mask_type}, {mask_amount:.0%})"
+            image = ip.load_inpaint_image(data)
+            _, h, w = image.arr.shape
+            if mask_type == "upload":
+                if mask is None:
+                    raise ImageError("Upload a mask image, or choose a generated mask.")
+                mdata = await mask.read(MAX_UPLOAD_BYTES + 1)
+                hole = ip.load_mask(mdata, h, w, white_is_hole)
+                source = "uploaded mask"
+            else:
+                hole = ip.make_mask(mask_type, mask_amount, h, w, seed)
+                truth = image.arr.copy()  # the upload is the original; the hole is simulated
+                source = f"generated ({mask_type}, {mask_amount:.0%})"
     except ImageError as exc:
         raise HTTPException(422, str(exc))
 

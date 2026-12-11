@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { defaultScene, makeCamera, makeTarget, newId } from "./sim/presets.js";
+import { copyImageAssets } from "./sim/imageAssets.js";
 
 const KEY = "thermal-sim-scene-v1";
 
@@ -91,6 +92,7 @@ export const useStore = create((set, get) => ({
     copy.id = newId();
     copy.name = `${o.name} copy`;
     copy.position = [o.position[0] + 0.5, o.position[1], o.position[2] + 0.5];
+    if (o.kind === "image") copyImageAssets(o.id, copy.id);
     set((s) => ({ objects: [...s.objects, copy], selectedId: copy.id }));
   },
   resetScene: () => {
@@ -105,7 +107,7 @@ export const useStore = create((set, get) => ({
   setDockOpen: (dockOpen) => set({ dockOpen }),
 }));
 
-// Autosave (imported 3D files cannot be serialised, so they are skipped).
+// Autosave (imported 3D files and image panels cannot be serialised, so they are skipped).
 let timer;
 useStore.subscribe((s) => {
   clearTimeout(timer);
@@ -113,7 +115,7 @@ useStore.subscribe((s) => {
     try {
       localStorage.setItem(
         KEY,
-        JSON.stringify({ objects: s.objects.filter((o) => o.kind !== "import"), env: s.env })
+        JSON.stringify({ objects: s.objects.filter((o) => o.kind !== "import" && o.kind !== "image"), env: s.env })
       );
     } catch {
       /* storage full or unavailable */

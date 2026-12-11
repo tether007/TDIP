@@ -11,6 +11,7 @@ import {
   Eye,
   FileUp,
   Flame,
+  ImagePlus,
   ImageUp,
   Magnet,
   Paintbrush,
@@ -28,6 +29,7 @@ import {
 import { activeCamera, useStore } from "../store.js";
 import { setView } from "../sim/bridge.js";
 import { importModel } from "../sim/imports.js";
+import { importImagePanel } from "../sim/images.js";
 import { PRIMITIVES } from "../sim/presets.js";
 import { runCapture, runImageImport } from "../capture.js";
 
@@ -65,6 +67,7 @@ export default function Toolbar() {
   const [busy, setBusy] = useState(false);
   const modelInput = useRef(null);
   const imageInput = useRef(null);
+  const stageImageInput = useRef(null);
   const cam = activeCamera(s);
   const running = s.job && ["queued", "running"].includes(s.job.status);
   const model = s.models.find((m) => m.id === cam?.engine.model);
@@ -87,7 +90,7 @@ export default function Toolbar() {
   return (
     <div className="ribbon">
       <div className="ribbon-tabs">
-        <Flame size={16} className="logo" />
+        <img src="/logo-mark.png" alt="TDIP" className="logo" draggable={false} />
         {TABS.map((t) => (
           <button key={t} className={`rtab ${tab === t ? "on" : ""}`} onClick={() => setTab(t)}>
             {t}
@@ -114,6 +117,23 @@ export default function Toolbar() {
                 ))}
               </div>
               <RBtn icon={Camera} label="Thermal camera" onClick={() => s.addCamera()} />
+              <RBtn
+                icon={ImagePlus}
+                label="Add image"
+                title="Put a thermal image on the stage (TIFF, PNG, JPG). Capture then denoises it."
+                onClick={() => stageImageInput.current?.click()}
+              />
+              <input
+                ref={stageImageInput}
+                type="file"
+                accept=".tif,.tiff,.png,.jpg,.jpeg,.bmp"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) importImagePanel(f).catch(fail);
+                }}
+              />
               <RBtn icon={FileUp} label="Import 3D model" title="GLB, STL or OBJ" onClick={() => modelInput.current?.click()} />
               <input
                 ref={modelInput}

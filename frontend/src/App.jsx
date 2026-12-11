@@ -92,10 +92,6 @@ export default function App() {
 
   return (
     <div className="cad">
-      <div className="titlebar">
-        <strong>Thermal Sim</strong>
-        <span>Thermal imaging simulator - Deep Image Prior restoration</span>
-      </div>
       <Toolbar />
       <div
         className="workspace"

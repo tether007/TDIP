@@ -133,6 +133,45 @@ function TargetProps({ obj }) {
   );
 }
 
+function ImageProps({ obj }) {
+  const { update, updateIn } = useStore.getState();
+  const im = obj.image;
+  const setScale = (w) => update(obj.id, { scale: [w, (w * im.height) / im.width, 1] });
+  return (
+    <>
+      <Section title="Transform">
+        <Vec3 label="Position" value={obj.position} onChange={(v) => update(obj.id, { position: v })} unit="m" />
+        <Vec3 label="Rotation" value={obj.rotation} scale={DEG} step={5} digits={1} onChange={(v) => update(obj.id, { rotation: v })} unit="deg" />
+        <Row label="Width" hint="Height follows the image proportions.">
+          <Num value={obj.scale[0]} step={0.1} digits={2} min={0.1} max={50} unit="m" onChange={setScale} />
+        </Row>
+      </Section>
+      <Section title="Image">
+        <p className="hint">
+          {im.width} x {im.height} pixels. Original value range {Number.isFinite(im.srcLo) ? `${im.srcLo} to ${im.srcHi}` : "n/a"}.
+        </p>
+        <Row label="On capture">
+          <select value={im.capture} onChange={(e) => updateIn(obj.id, "image", { capture: e.target.value })}>
+            <option value="original">Denoise the original image</option>
+            <option value="camera">Photograph it through the camera</option>
+          </select>
+        </Row>
+        <p className="hint">
+          {im.capture === "original"
+            ? "When the active camera is aimed at this panel, Capture sends the original file straight to the denoiser. No sensor noise is added."
+            : "The panel is part of the scene: the camera renders it, the sensor model adds noise, then the result is denoised."}
+        </p>
+        <Row label="Coolest pixel" hint="Temperature that the darkest pixel stands for. Only used when photographed through the camera and in the thermal view.">
+          <Num value={im.lo} step={1} digits={1} min={-100} max={1500} unit="C" onChange={(v) => updateIn(obj.id, "image", { lo: v })} />
+        </Row>
+        <Row label="Hottest pixel">
+          <Num value={im.hi} step={1} digits={1} min={-100} max={1500} unit="C" onChange={(v) => updateIn(obj.id, "image", { hi: v })} />
+        </Row>
+      </Section>
+    </>
+  );
+}
+
 function CameraProps({ obj }) {
   const models = useStore((s) => s.models);
   const { update, updateIn } = useStore.getState();
@@ -289,7 +328,7 @@ export default function Properties() {
               </Row>
               {obj.kind === "camera" && cam?.id !== obj.id && <p className="hint">Select it to make it the active camera.</p>}
             </Section>
-            {obj.kind === "camera" ? <CameraProps obj={obj} /> : <TargetProps obj={obj} />}
+            {obj.kind === "camera" ? <CameraProps obj={obj} /> : obj.kind === "image" ? <ImageProps obj={obj} /> : <TargetProps obj={obj} />}
           </>
         ) : (
           <EnvProps />

@@ -14,8 +14,11 @@ import * as THREE from "three";
 import { activeCamera, useStore } from "../store.js";
 import { bridge, liveSink, objectRefs } from "../sim/bridge.js";
 import { importedModels } from "../sim/imports.js";
+import { imageTextures } from "../sim/imageAssets.js";
 import {
+  makeImageMaterial,
   makeThermalMaterial,
+  setImageMaterialProps,
   paintFrame,
   renderThermalFrame,
   sceneTempRange,
@@ -148,7 +151,10 @@ function SceneObject({ obj, range }) {
   const display = useStore((s) => s.display);
   const env = useStore((s) => s.env);
   const select = useStore((s) => s.select);
-  const viewMat = useMemo(() => makeThermalMaterial(1), []);
+  const isImage = obj.kind === "image";
+  const tex = isImage ? imageTextures.get(obj.id) : null;
+  const viewMat = useMemo(() => (tex ? makeImageMaterial(1, tex) : makeThermalMaterial(1)), [tex]);
+  const grayMat = useMemo(() => (tex ? makeImageMaterial(2, tex) : null), [tex]);
 
   useEffect(() => {
     objectRefs.set(obj.id, ref.current);
@@ -180,6 +186,10 @@ function SceneObject({ obj, range }) {
 
   useFrame(() => {
     if (display !== "thermal" || obj.kind === "camera" || !ref.current) return;
+    if (isImage) {
+      setImageMaterialProps(viewMat, obj, env, range);
+      return;
+    }
     const bounds = new THREE.Box3().setFromObject(ref.current);
     setMaterialProps(viewMat, obj.thermal, env, bounds, range);
   });
@@ -209,6 +219,14 @@ function SceneObject({ obj, range }) {
         <CameraBody obj={obj} active={active || selected} />
       ) : obj.kind === "import" ? (
         <ImportedBody id={obj.id} />
+      ) : isImage ? (
+        grayMat && (
+          <mesh>
+            <planeGeometry args={[1, 1]} />
+            <primitive object={grayMat} attach="material" />
+            {display !== "thermal" && <Edges threshold={25} color={edgeColor} />}
+          </mesh>
+        )
       ) : (
         <mesh>
           {GEOMETRY[obj.kind]}

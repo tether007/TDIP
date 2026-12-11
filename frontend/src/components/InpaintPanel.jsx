@@ -22,12 +22,25 @@ const MASK_TYPES = [
   ["block", "Centre block"],
 ];
 
+const MARKERS = [
+  ["auto", "Auto-detect"],
+  ["transparent", "Transparent"],
+  ["magenta", "Magenta"],
+  ["green", "Green"],
+  ["red", "Red"],
+  ["blue", "Blue"],
+  ["white", "White"],
+  ["black", "Black"],
+];
+
 export default function InpaintPanel() {
   const open = useStore((s) => s.inpaintOpen);
   const setOpen = useStore((s) => s.setInpaintOpen);
 
   const [file, setFile] = useState(null);
   const [maskFile, setMaskFile] = useState(null);
+  const [embedded, setEmbedded] = useState(false);
+  const [marker, setMarker] = useState("auto");
   const [maskType, setMaskType] = useState("upload");
   const [amount, setAmount] = useState(0.3);
   const [whiteIsHole, setWhiteIsHole] = useState(true);
@@ -71,7 +84,7 @@ export default function InpaintPanel() {
   if (!open) return null;
 
   const chosen = presets.find((p) => p.id === preset);
-  const canRun = file && (maskType !== "upload" || maskFile) && !busy && !active;
+  const canRun = file && (embedded || maskType !== "upload" || maskFile) && !busy && !active;
   const view = job?.color ? "inferno" : cmap; // colour images ignore the colour map
 
   const run = async () => {
@@ -87,6 +100,8 @@ export default function InpaintPanel() {
         preset,
         iterations: iterations ? Number(iterations) : null,
         seed,
+        embedded,
+        marker,
       });
       setJob(j);
       setBefore("masked");
@@ -128,18 +143,45 @@ export default function InpaintPanel() {
               />
             </label>
 
-            <div className="field">
-              Hole
-              <div className="seg">
-                {MASK_TYPES.map(([k, label]) => (
-                  <button key={k} className={maskType === k ? "on" : ""} onClick={() => setMaskType(k)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <label className="check">
+              <input type="checkbox" checked={embedded} onChange={(e) => setEmbedded(e.target.checked)} />
+              The image already contains the mask
+            </label>
 
-            {maskType === "upload" ? (
+            {embedded && (
+              <>
+                <label className="field">
+                  Colour of the masked area
+                  <select value={marker} onChange={(e) => setMarker(e.target.value)}>
+                    {MARKERS.map(([k, label]) => (
+                      <option key={k} value={k}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="hint">
+                  No separate mask is used. The hole is the transparent area, or the flat-coloured area (magenta, green,
+                  red, blue, white or black). For grayscale or thermal images it is the solid white or black area. If
+                  Auto picks the wrong area, choose the colour yourself.
+                </p>
+              </>
+            )}
+
+            {!embedded && (
+              <div className="field">
+                Hole
+                <div className="seg">
+                  {MASK_TYPES.map(([k, label]) => (
+                    <button key={k} className={maskType === k ? "on" : ""} onClick={() => setMaskType(k)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {embedded ? null : maskType === "upload" ? (
               <>
                 <label className="field">
                   Mask image

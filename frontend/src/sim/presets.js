@@ -74,6 +74,16 @@ export function makeTarget(kind, overrides = {}) {
   };
 }
 
+/** Thermal image panel. `image` holds the mapping from pixel value (0..1) to degrees C. */
+export function makeImagePanel({ name, width, height, widthM = 2.4, ...rest }) {
+  return makeTarget("image", {
+    name,
+    position: [0, (widthM * height) / width / 2 + 0.02, -1.5],
+    scale: [widthM, (widthM * height) / width, 1],
+    image: { width, height, lo: 20, hi: 60, capture: "original", ...rest },
+  });
+}
+
 export function makeCamera(overrides = {}) {
   const position = overrides.position || [0.5, 1.6, 5];
   return {

@@ -49,10 +49,12 @@ export async function getRaw(id, kind) {
 // ---- inpainting ----
 export const getInpaintPresets = () => fetch("/api/inpaint/presets").then(parse);
 
-export function createInpaint({ file, mask, maskType, amount, whiteIsHole, preset, iterations, seed }) {
+export function createInpaint({ file, mask, maskType, amount, whiteIsHole, preset, iterations, seed, embedded, marker }) {
   const form = new FormData();
   form.append("file", file);
-  if (maskType === "upload" && mask) form.append("mask", mask);
+  form.append("embedded_mask", String(!!embedded));
+  form.append("marker", marker || "auto");
+  if (!embedded && maskType === "upload" && mask) form.append("mask", mask);
   form.append("mask_type", maskType);
   form.append("mask_amount", String(amount));
   form.append("white_is_hole", String(whiteIsHole));
