@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, ValidationError
 
-from . import engine
+from . import engine, inpaint_api, runtime
 from .imaging import (
     ImageError,
     LoadedImage,
@@ -34,6 +34,7 @@ MAX_UPLOAD_BYTES = 64 * 1024 * 1024
 MAX_JOBS_KEPT = 12
 
 app = FastAPI(title="Thermal DIP Simulator")
+app.include_router(inpaint_api.router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -42,7 +43,7 @@ app.add_middleware(
 )
 
 # One GPU job at a time.
-_executor = ThreadPoolExecutor(max_workers=1)
+_executor = runtime.executor
 _jobs: "OrderedDict[str, Job]" = OrderedDict()
 _lock = threading.Lock()
 

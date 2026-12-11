@@ -13,6 +13,7 @@ import {
   Flame,
   ImageUp,
   Magnet,
+  Paintbrush,
   MousePointer2,
   Move3d,
   Rotate3d,
@@ -56,7 +57,7 @@ function Group({ name, children, grow }) {
   );
 }
 
-const TABS = ["Home", "View", "Capture"];
+const TABS = ["Home", "View", "Capture", "Inpaint"];
 
 export default function Toolbar() {
   const s = useStore();
@@ -238,6 +239,22 @@ export default function Toolbar() {
               <RBtn icon={Wrench} label="Properties" onClick={() => s.setPanels({ props: true })} />
             </Group>
           </>
+        )}
+
+        {tab === "Inpaint" && (
+          <Group name="Deep Image Prior inpainting">
+            <RBtn
+              icon={Paintbrush}
+              label="Open inpainting"
+              accent
+              title="Fill missing regions of an image (upload image + mask)"
+              onClick={() => s.setInpaintOpen(true)}
+            />
+            <span className="muted" style={{ maxWidth: 360 }}>
+              Upload an image with a mask of the missing area, or let the app punch a test hole into a clean image and score
+              the result.
+            </span>
+          </Group>
         )}
       </div>
     </div>

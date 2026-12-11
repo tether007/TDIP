@@ -45,3 +45,23 @@ export async function getRaw(id, kind) {
   if (!res.ok) throw new Error(`raw ${kind}: ${res.status}`);
   return new Float32Array(await res.arrayBuffer());
 }
+
+// ---- inpainting ----
+export const getInpaintPresets = () => fetch("/api/inpaint/presets").then(parse);
+
+export function createInpaint({ file, mask, maskType, amount, whiteIsHole, preset, iterations, seed }) {
+  const form = new FormData();
+  form.append("file", file);
+  if (maskType === "upload" && mask) form.append("mask", mask);
+  form.append("mask_type", maskType);
+  form.append("mask_amount", String(amount));
+  form.append("white_is_hole", String(whiteIsHole));
+  form.append("preset", preset);
+  if (iterations) form.append("iterations", String(iterations));
+  if (seed !== "" && seed != null) form.append("seed", String(seed));
+  return fetch("/api/inpaint", { method: "POST", body: form }).then(parse);
+}
+export const getInpaint = (id) => fetch(`/api/inpaint/${id}`).then(parse);
+export const cancelInpaint = (id) => fetch(`/api/inpaint/${id}/cancel`, { method: "POST" }).then(parse);
+export const inpaintImageUrl = (id, kind, cmap, bust = "") => `/api/inpaint/${id}/image/${kind}?cmap=${cmap}&v=${bust}`;
+export const inpaintDownloadUrl = (id) => `/api/inpaint/${id}/download`;

@@ -9,6 +9,7 @@ import Properties from "./components/Properties.jsx";
 import Viewport from "./components/Viewport.jsx";
 import LiveView from "./components/LiveView.jsx";
 import ResultsDock from "./components/ResultsDock.jsx";
+import InpaintPanel from "./components/InpaintPanel.jsx";
 
 function StatusBar() {
   const device = useStore((s) => s.device);
@@ -128,6 +129,7 @@ export default function App() {
         </nav>
       </div>
       <StatusBar />
+      <InpaintPanel />
     </div>
   );
 }
