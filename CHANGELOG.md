@@ -38,6 +38,20 @@ Rules for keeping this file current:
     Not yet viewed in a real browser tab (browsers cache favicons, so a hard refresh is needed).
 
 ### Added
+- **Documentation for every top-level folder.** New or rewritten: `README.md` (overview, quick
+  start, how a capture works, limits, troubleshooting), `backend/README.md` (modules, presets,
+  algorithms, full API reference), `frontend/README.md` (folder map, scene model, thermal shader,
+  capture flow, inpainting panel), `ml-models/README.md` (notebook, weights, which files are
+  present), `assets/README.md`, `tools/README.md`.
+  - Checked against the code: preset tables, step limits, route list (from the app's OpenAPI
+    schema), CORS origins, image and upload limits, job retention, hole-coverage limits, keyboard
+    shortcuts, storage key, live-view limits, and all relative links between the READMEs.
+  - Notebook figures in `ml-models/README.md` are quoted from the notebook and labelled as such;
+    they were not re-measured.
+  - `tools/` is listed in `.gitignore`, so `tools/README.md` and the script are not tracked by git
+    unless that line is removed.
+  - Not done: sub-folder READMEs (`backend/app`, `frontend/src`); their layout is described in the
+    parent READMEs instead.
 - **Thermal image panels on the 3D stage ("Add image").** A thermal image (TIFF, PNG, JPG, BMP)
   can be placed in the scene as a flat panel, for demos.
   - The backend decodes the file (`POST /api/preview-image`), because browsers cannot read
