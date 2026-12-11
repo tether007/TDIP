@@ -14,8 +14,9 @@ async function parse(res) {
 export const getModels = () => fetch("/api/models").then(parse);
 
 /** Upload a thermal image file. */
-export function createUploadJob({ file, model, iterations, warmStart, selection }) {
+export function createUploadJob({ file, model, iterations, warmStart, selection, noiseStd = 0 }) {
   const form = new FormData();
+  if (noiseStd > 0) form.append("noise_std", String(noiseStd));
   form.append("file", file);
   form.append("model", model);
   if (iterations) form.append("iterations", String(iterations));

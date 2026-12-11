@@ -36,10 +36,12 @@ export default function ResultsDock() {
   // Fetch raw values for the temperature read-out once the job is done.
   const done = job?.status === "done";
   const hasTruth = job?.has_truth;
+  const hasColor = job?.has_color;
   useEffect(() => {
     setLeft("input");
     setHover(null);
-  }, [id]);
+    setCmap(hasColor ? "rgb" : "inferno"); // colour uploads open in their original colours
+  }, [id, hasColor]);
   useEffect(() => {
     if (!done) return;
     let live = true;
@@ -54,6 +56,8 @@ export default function ResultsDock() {
   if (!job) return null;
 
   const model = models.find((m) => m.id === job.model);
+  // "rgb" only exists for uploaded colour images; otherwise fall back to inferno.
+  const view = cmap === "rgb" && !job.has_color ? "inferno" : cmap;
   const pct = Math.min(100, Math.round((job.step / job.iterations) * 100));
   const info = job.info;
   const m = job.metrics;
@@ -108,9 +112,14 @@ export default function ResultsDock() {
                 </div>
               )}
               <div className="seg">
-                {["inferno", "gray"].map((c) => (
-                  <button key={c} className={cmap === c ? "on" : ""} onClick={() => setCmap(c)}>
-                    {c === "inferno" ? "Inferno" : "Gray"}
+                {(job.has_color ? ["rgb", "inferno", "gray"] : ["inferno", "gray"]).map((c) => (
+                  <button
+                    key={c}
+                    className={view === c ? "on" : ""}
+                    onClick={() => setCmap(c)}
+                    title={c === "rgb" ? "Original colours (restored brightness, original chroma)" : undefined}
+                  >
+                    {c === "rgb" ? "Color" : c === "inferno" ? "Inferno" : "Gray"}
                   </button>
                 ))}
               </div>
@@ -131,8 +140,8 @@ export default function ResultsDock() {
             </div>
             {job.width && (
               <Compare
-                before={imageUrl(id, left === "truth" ? "truth" : "input", cmap, left)}
-                after={job.step > 0 ? imageUrl(id, done ? "result" : "preview", cmap, done ? "final" : job.step) : null}
+                before={imageUrl(id, left === "truth" ? "truth" : "input", view, left)}
+                after={job.step > 0 ? imageUrl(id, done ? "result" : "preview", view, done ? "final" : job.step) : null}
                 beforeLabel={left === "truth" ? "Clean truth" : job.kind === "capture" ? "Noisy capture" : "Input"}
                 afterLabel={done ? "Restored" : "Training preview"}
                 onHover={(x, y) => setHover(x === null ? null : { x, y })}
@@ -162,6 +171,14 @@ export default function ResultsDock() {
               </p>
             )}
 
+            {done && info && (info.averaged || info.masked_pixels > 0) && (
+              <p className="hint">
+                {info.averaged && "Output is a moving average over the run. "}
+                {info.masked_pixels > 0 &&
+                  `${info.masked_pixels} stuck pixels were left out of the loss and filled in from their surroundings.`}
+              </p>
+            )}
+
             {done && info?.diverged_at && (
               <div className="alert warn">
                 The optimiser diverged at step {info.diverged_at} (loss blew up). The result is the last
@@ -169,7 +186,44 @@ export default function ResultsDock() {
               </div>
             )}
 
-            {m && (
+            {m?.reference_free && (
+              <>
+                <table className="metrics">
+                  <thead>
+                    <tr>
+                      <th>No clean image</th>
+                      <th>Input</th>
+                      <th>Restored</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>Noise sigma (est.)</td>
+                      <td>{fmt(m.noise_before * 100, 2)}%</td>
+                      <td className="hl">{fmt(m.noise_after * 100, 2)}%</td>
+                    </tr>
+                    <tr>
+                      <td>Noise reduction</td>
+                      <td />
+                      <td className="hl">{fmt(m.noise_reduction_db, 1)} dB</td>
+                    </tr>
+                    <tr>
+                      <td>Similarity to input</td>
+                      <td />
+                      <td>
+                        {fmt(m.fidelity_psnr, 1)} dB / {fmt(m.fidelity_ssim, 3)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+                <p className="hint">
+                  PSNR and SSIM against the truth need a clean image. To get them for a file, set "Add test
+                  noise" in the Capture tab: the file is treated as clean and noise is added.
+                </p>
+              </>
+            )}
+
+            {m && !m.reference_free && (
               <table className="metrics">
                 <thead>
                   <tr>

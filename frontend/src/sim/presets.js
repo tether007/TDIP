@@ -28,7 +28,7 @@ export const MATERIAL_PRESETS = [
 ];
 
 export const DEFAULT_ENGINE = {
-  model: "model_3_attention_resunet",
+  model: "skip_plus",
   iterations: "",
   selection: "auto",
   warm: false,

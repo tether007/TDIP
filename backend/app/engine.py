@@ -11,7 +11,7 @@ Two families of presets:
   skip    the Deep Image Prior paper's network (narrow skips) with an exponential moving
           average of the outputs. Quality stays near its best for hundreds of steps.
           "Skip+" adds a validity mask (stuck pixels are excluded from the loss and
-          in-painted), a bias-corrected average, and a noise-level stopping rule.
+          in-painted), a bias-corrected average and a smaller (64-channel) network.
 
 Choosing the "best output":
   reference  PSNR against a clean reference (what the notebook does). Simulation only.
@@ -60,7 +60,6 @@ class Preset:
     pad_multiple: int = 8  # spatial size must be divisible by this
     use_mask: bool = False  # exclude outlier pixels from the loss
     blind_stop: float = 0.0  # blind rule: stop at crossing_step * blind_stop (0 = run all steps)
-    amp: bool = False  # bf16 autocast for the forward pass (CUDA only)
     recommended: bool = False
 
 
@@ -74,11 +73,12 @@ PRESETS: dict[str, Preset] = {
         Preset(
             "skip_plus",
             "Skip+ (recommended)",
-            "Deep Image Prior skip network with output averaging, outlier masking and noise-level stopping.",
-            lambda: SkipNet(1, 1, channels=128, scales=5, skip_channels=4),
-            None, "adam", 0.01, 600, 4000,
-            in_depth=1, input_scale=0.1, reg_std=1 / 30.0, ema=0.99, ema_bias_correct=True,
-            pad_multiple=32, use_mask=True, blind_stop=1.5, recommended=True,
+            "Deep Image Prior skip network (64 channels) with bias-corrected output averaging and "
+            "stuck-pixel masking: outliers are left out of the loss and in-painted.",
+            lambda: SkipNet(32, 1, channels=64, scales=5, skip_channels=4),
+            None, "adam", 0.01, 1000, 4000,
+            in_depth=32, input_scale=0.1, reg_std=1 / 30.0, ema=0.99, ema_bias_correct=True,
+            pad_multiple=32, use_mask=True, recommended=True,
         ),
         Preset(
             "skip_ref",
@@ -335,9 +335,7 @@ def run_dip(
                     raise Cancelled()
                 opt.zero_grad(set_to_none=True)
                 zin = z + noise_buf.normal_() * preset.reg_std if preset.reg_std > 0 else z
-                with torch.autocast(device.type, dtype=torch.bfloat16, enabled=preset.amp and device.type == "cuda"):
-                    out = model(zin)
-                out = out.float()
+                out = model(zin)
                 loss = loss_fn(out)
                 loss.backward()
                 opt.step()

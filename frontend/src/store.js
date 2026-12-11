@@ -34,6 +34,8 @@ export const useStore = create((set, get) => ({
   job: null, // latest job state from the backend
   dockOpen: true,
   notice: "",
+  uploadNoise: 0, // > 0: treat an uploaded image as clean and add Gaussian noise (enables PSNR/SSIM)
+  setUploadNoise: (uploadNoise) => set({ uploadNoise }),
 
   // ---- scene editing ----
   activeCameraId: null, // the camera used by Capture and the live view

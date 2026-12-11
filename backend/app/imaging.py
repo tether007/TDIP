@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Optional
 
 import cv2
 import numpy as np
@@ -13,11 +14,33 @@ class ImageError(ValueError):
 
 
 @dataclass
+class ColorInfo:
+    """Colour data of an uploaded RGB image, used to show the result in its original colours.
+
+    The network restores luminance only. The colour view recombines the restored luminance
+    with the original chroma (YCrCb), lightly smoothed so chroma noise does not show.
+    """
+
+    bgr: np.ndarray  # (H, W, 3) uint8 as uploaded (16-bit sources are scaled to 8-bit)
+    y_lo: float
+    y_hi: float
+    cr: np.ndarray  # (H, W) float32, smoothed
+    cb: np.ndarray
+
+    def colorize(self, img01: np.ndarray) -> np.ndarray:
+        y = img01 * (self.y_hi - self.y_lo) + self.y_lo
+        ycc = np.stack([y, self.cr, self.cb], axis=-1)
+        ycc = np.clip(ycc + 0.5, 0, 255).astype(np.uint8)
+        return cv2.cvtColor(ycc, cv2.COLOR_YCrCb2BGR)
+
+
+@dataclass
 class LoadedImage:
     norm: np.ndarray  # (H, W) float32 in [0, 1]
     lo: float  # physical value mapped to 0
     hi: float  # physical value mapped to 1
     dtype: np.dtype
+    color: Optional[ColorInfo] = None
 
     def to_physical(self, img01: np.ndarray) -> np.ndarray:
         return (img01 * (self.hi - self.lo) + self.lo).astype(np.float32)
@@ -35,10 +58,23 @@ def load_image(data: bytes) -> LoadedImage:
     arr = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
     if arr is None:
         raise ImageError("Could not decode the file. Use TIFF, PNG, JPG or BMP.")
+    color: Optional[ColorInfo] = None
     if arr.ndim == 3:
         if arr.shape[2] == 4:
             arr = arr[:, :, :3]
-        arr = cv2.cvtColor(arr, cv2.COLOR_BGR2GRAY) if arr.shape[2] == 3 else arr[:, :, 0]
+        if arr.shape[2] == 3:
+            bgr = arr
+            if bgr.dtype != np.uint8:
+                f3 = bgr.astype(np.float32)
+                span = max(float(f3.max() - f3.min()), 1e-12)
+                bgr = ((f3 - f3.min()) / span * 255.0 + 0.5).astype(np.uint8)
+            ycc = cv2.cvtColor(bgr, cv2.COLOR_BGR2YCrCb).astype(np.float32)
+            cr = cv2.GaussianBlur(ycc[:, :, 1], (0, 0), 1.5)
+            cb = cv2.GaussianBlur(ycc[:, :, 2], (0, 0), 1.5)
+            color = ColorInfo(bgr, float(ycc[:, :, 0].min()), float(ycc[:, :, 0].max()), cr, cb)
+            arr = cv2.cvtColor(arr, cv2.COLOR_BGR2GRAY)
+        else:
+            arr = arr[:, :, 0]
     if arr.ndim != 2:
         raise ImageError("Unsupported image layout.")
     check_size(*arr.shape)
@@ -47,7 +83,9 @@ def load_image(data: bytes) -> LoadedImage:
     lo, hi = float(f.min()), float(f.max())
     if hi - lo < 1e-12:
         raise ImageError("Image is constant; nothing to denoise.")
-    return LoadedImage(((f - lo) / (hi - lo)).astype(np.float32), lo, hi, dtype)
+    if color is not None and color.y_hi - color.y_lo < 1e-6:
+        color = None
+    return LoadedImage(((f - lo) / (hi - lo)).astype(np.float32), lo, hi, dtype, color)
 
 
 def normalise_capture(
@@ -99,6 +137,13 @@ def to_png_preview(img01: np.ndarray, cmap: str = "inferno") -> bytes:
     if cmap == "inferno":
         u8 = cv2.applyColorMap(u8, cv2.COLORMAP_INFERNO)
     ok, buf = cv2.imencode(".png", u8)
+    if not ok:
+        raise RuntimeError("PNG encoding failed")
+    return buf.tobytes()
+
+
+def to_png_color(bgr: np.ndarray) -> bytes:
+    ok, buf = cv2.imencode(".png", bgr)
     if not ok:
         raise RuntimeError("PNG encoding failed")
     return buf.tobytes()

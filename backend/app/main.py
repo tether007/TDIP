@@ -20,9 +20,10 @@ from .imaging import (
     LoadedImage,
     check_size,
     estimate_noise_sigma,
- outlier_valid_mask,
     load_image,
     normalise_capture,
+    outlier_valid_mask,
+    to_png_color,
     to_png_download,
     to_png_preview,
     to_png_radiometric,
@@ -80,6 +81,7 @@ class Job:
         self.seed = 0
         self.noise_sigma: Optional[float] = None  # normalised noise std for the blind rule
         self.noise_source = ""  # "sensor spec" | "estimated from image"
+        self.valid: Optional[np.ndarray] = None  # False = outlier pixel left out of the loss
 
     def public(self) -> dict:
         return {
@@ -94,6 +96,7 @@ class Job:
             "selection_requested": self.selection,
             "units": self.units,
             "has_truth": self.truth is not None,
+            "has_color": self.src is not None and self.src.color is not None,
             "history": self.history,
             "metrics": self.metrics,
             "info": self.info,
@@ -126,7 +129,7 @@ def _run(job: Job) -> None:
             reference=job.truth,
             seed=job.seed,
             noise_sigma=job.noise_sigma,
- valid=job.valid,
+            valid=job.valid,
             on_progress=on_progress,
             cancel=job.cancel,
         )
@@ -148,6 +151,21 @@ def _run(job: Job) -> None:
                 "noisy_ssim": engine.ssim(in_t, ref_t),
                 "denoised_psnr": engine.psnr(out_t, ref_t),
                 "denoised_ssim": engine.ssim(out_t, ref_t),
+            }
+        else:
+            # No clean image exists, so PSNR against the truth is impossible. Report what can be
+            # measured from the image alone: noise level before/after and similarity to the input.
+            in_t = torch.from_numpy(job.input_img)[None, None].float()
+            out_t = torch.from_numpy(res.output)[None, None].float()
+            s_in = estimate_noise_sigma(job.input_img)
+            s_out = estimate_noise_sigma(res.output)
+            job.metrics = {
+                "reference_free": True,
+                "noise_before": s_in,
+                "noise_after": s_out,
+                "noise_reduction_db": 20.0 * float(np.log10(max(s_in, 1e-9) / max(s_out, 1e-9))),
+                "fidelity_psnr": engine.psnr(out_t, in_t),
+                "fidelity_ssim": engine.ssim(out_t, in_t),
             }
         job.status = "done"
     except engine.Cancelled:
@@ -171,7 +189,7 @@ def _submit(job: Job) -> dict:
 
 
 def _has_ckpt(p: engine.Preset) -> bool:
- return p.checkpoint is not None and (engine.MODELS_DIR / p.checkpoint).is_file()
+    return p.checkpoint is not None and (engine.MODELS_DIR / p.checkpoint).is_file()
 
 
 def _preset_and_iters(model: str, iterations: Optional[int]) -> tuple[engine.Preset, int]:
@@ -195,7 +213,7 @@ def list_models():
                 "description": p.description,
                 "optimizer": p.optimizer,
                 "default_iterations": p.iterations,
- "recommended": p.recommended,
+                "recommended": p.recommended,
                 "max_iterations": p.max_iterations,
                 "checkpoint_available": _has_ckpt(p),
             }
@@ -255,9 +273,9 @@ async def create_capture(frame: UploadFile = File(...), params: str = Form(...))
     job.input_img = noisy_n
     job.truth = truth_n
     job.noise_sigma = noise_std_c(p.sensor) / (hi - lo)
- if preset.use_mask:
- job.valid = outlier_valid_mask(noisy_n, job.noise_sigma)
     job.noise_source = "sensor spec"
+    if preset.use_mask:
+        job.valid = outlier_valid_mask(noisy_n, job.noise_sigma)
     return _submit(job)
 
 
@@ -298,14 +316,16 @@ async def create_job(
     if selection == "reference" and truth is None:
         raise HTTPException(422, "selection='reference' needs a clean reference (set noise_std > 0).")
 
+    if noise_std > 0:
+        src.color = None  # the colour view would show the clean original, not the noisy input
     job = Job("upload", preset, its, warm_start, selection, "counts")
     job.src = src
     job.input_img = inp
     job.truth = truth
     job.noise_sigma = estimate_noise_sigma(inp)
- if preset.use_mask:
- job.valid = outlier_valid_mask(inp, job.noise_sigma)
     job.noise_source = "estimated from image"
+    if preset.use_mask:
+        job.valid = outlier_valid_mask(inp, job.noise_sigma)
     return _submit(job)
 
 
@@ -343,8 +363,20 @@ def _pick(job: Job, kind: str) -> np.ndarray:
 @app.get("/api/jobs/{job_id}/image/{kind}")
 def get_image(job_id: str, kind: str, cmap: str = "inferno"):
     job = _get(job_id)
-    if cmap not in ("inferno", "gray"):
-        raise HTTPException(422, "cmap must be 'inferno' or 'gray'.")
+    if cmap not in ("inferno", "gray", "rgb"):
+        raise HTTPException(422, "cmap must be 'inferno', 'gray' or 'rgb'.")
+    if cmap == "rgb":
+        color = job.src.color if job.src is not None else None
+        if color is None:
+            raise HTTPException(422, "This job has no colour source (only uploaded RGB images do).")
+        img = _pick(job, kind)
+        if kind == "input":
+            body = to_png_color(color.bgr)  # the image exactly as uploaded
+        elif kind == "truth":
+            raise HTTPException(404, "No clean reference for colour images.")
+        else:
+            body = to_png_color(color.colorize(img))
+        return Response(body, media_type="image/png", headers={"Cache-Control": "no-store"})
     return Response(
         to_png_preview(_pick(job, kind), cmap),
         media_type="image/png",

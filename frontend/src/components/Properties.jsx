@@ -211,7 +211,7 @@ function CameraProps({ obj }) {
 
       <Section title="Denoising engine">
         <Row label="Model">
-          <select value={en.model} onChange={(e) => updateIn(obj.id, "engine", { model: e.target.value, iterations: "" })}>
+          <select value={en.model} onChange={(e) => updateIn(obj.id, "engine", { model: e.target.value, iterations: "", warm: false })}>
             {models.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
@@ -242,10 +242,15 @@ function CameraProps({ obj }) {
           </select>
         </Row>
         <label className="check">
-          <input type="checkbox" checked={en.warm} onChange={(e) => updateIn(obj.id, "engine", { warm: e.target.checked })} />
-          Start from saved .pth weights
+          <input
+            type="checkbox"
+            checked={en.warm && !!model?.checkpoint_available}
+            disabled={!model?.checkpoint_available}
+            onChange={(e) => updateIn(obj.id, "engine", { warm: e.target.checked })}
+          />
+          Start from saved .pth weights{!model?.checkpoint_available ? " (not available for this model)" : ""}
         </label>
-        {en.warm && <p className="hint warn">Those weights were fitted to a different image. This usually scores worse.</p>}
+        {en.warm && model?.checkpoint_available && <p className="hint warn">Those weights were fitted to a different image. This usually scores worse.</p>}
       </Section>
     </>
   );

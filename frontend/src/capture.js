@@ -65,7 +65,8 @@ export async function runImageImport(file) {
     model: en.model,
     iterations: en.iterations ? Number(en.iterations) : null,
     warmStart: en.warm,
-    selection: en.selection === "reference" ? "auto" : en.selection,
+    selection: en.selection === "reference" && !(s.uploadNoise > 0) ? "auto" : en.selection,
+    noiseStd: s.uploadNoise,
   });
   s.setJob({ ...job, cameraName: file.name });
   return job;

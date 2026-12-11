@@ -171,6 +171,18 @@ export default function Toolbar() {
             <Group name="Acquire">
               <RBtn icon={Aperture} label={captureLabel} accent disabled={busy || running || !cam} onClick={capture} />
               <RBtn icon={ImageUp} label="Denoise image file" title="Run DIP on an external thermal image" onClick={() => imageInput.current?.click()} />
+              <label className="rform-inline" title="0 = denoise the file as is. Above 0, the file is treated as clean, Gaussian noise of this std (fraction of full range) is added, and the dashboard shows PSNR and SSIM against the original.">
+                Add test noise
+                <input
+                  type="number"
+                  min="0"
+                  max="0.5"
+                  step="0.01"
+                  value={s.uploadNoise}
+                  onChange={(e) => s.setUploadNoise(Math.min(0.5, Math.max(0, Number(e.target.value) || 0)))}
+                  style={{ width: 64, marginLeft: 6 }}
+                />
+              </label>
               <input
                 ref={imageInput}
                 type="file"
